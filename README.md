@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/BlueJ-5.2.1%20%7C%206.x-2f6fb6" alt="BlueJ 5.2.1 und 6.x">
   <img src="https://img.shields.io/badge/Java-17%2B-e76f00" alt="Java 17+">
   <img src="https://img.shields.io/badge/API--Schl%C3%BCssel-nicht%20n%C3%B6tig-3a9a5b" alt="Kein API-Schlüssel nötig">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-MIT-555" alt="Lizenz: MIT"></a>
 </p>
 
 <p align="center">
@@ -168,6 +169,11 @@ Unter Windows/Linux `BLUEJ_LIB=<BlueJ>/lib ./build.sh`. Es gibt keine Abhängigk
 Eine frühere, große Version (schwebende Leiste, Hilfe-Tab im BlueJ-Fenster, Code-Generator, Code-Bausteine,
 Stil-Check, Auto-Checker, Objektansicht, Sicherungen, Abgabe-Export, Lernstatistik …) liegt unverändert unter
 [`ausgeklammert/v3-vollversion/`](ausgeklammert/v3-vollversion/) und wird nicht mitgebaut.
+
+## Lizenz
+
+[MIT](LICENSE) – frei nutzbar, veränderbar und weitergebbar, auch im Unterricht und in eigenen Projekten.
+Bitte den Lizenzhinweis beibehalten.
 
 ---
 

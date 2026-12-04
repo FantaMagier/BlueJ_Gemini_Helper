@@ -23,7 +23,7 @@ import java.net.URL;
  */
 public class GeminiPromptExtension extends Extension {
 
-    static final String VERSION = "4.0.0";
+    static final String VERSION = "4.0.1";
 
     private BlueJ bluej;
     private Settings settings;

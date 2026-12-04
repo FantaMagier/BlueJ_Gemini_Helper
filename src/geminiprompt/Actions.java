@@ -37,7 +37,7 @@ final class Actions {
     void runTemplate(PromptTemplate t, ContextSupplier supplier) {
         run(() -> {
             PromptContext ctx = supplier.get();
-            Window owner = ext.bluej().getCurrentWindow();
+            Window owner = ownerWindow();
             File dir = ctx.project().getDir();
             String blocked = ext.ladder().blockReason(dir, t.level());
             if (blocked != null) {
@@ -105,7 +105,7 @@ final class Actions {
         try {
             a.run();
         } catch (Exception ex) {
-            info(ext.bluej().getCurrentWindow(), "Gemini Prompt Engine: " + ex.getMessage());
+            info(ownerWindow(), "Gemini Prompt Engine: " + ex.getMessage());
         }
     }
 
@@ -130,7 +130,7 @@ final class Actions {
         Dialog<String> d = new Dialog<>();
         d.setTitle("Gemini – " + t.title());
         d.setHeaderText("Was möchtest du wissen? Beschreibe kurz, wo du nicht weiterkommst.");
-        if (owner != null) d.initOwner(owner);
+        pinOnTop(d, owner);
         TextArea area = new TextArea();
         area.setWrapText(true);
         area.setPrefRowCount(5);
@@ -148,10 +148,35 @@ final class Actions {
         return d.showAndWait().filter(s -> !s.isEmpty());
     }
 
+    /**
+     * Fenster, in dem gerade gearbeitet wird (meist der Editor). Früher war es BlueJs Hauptfenster –
+     * dann gehörte der Dialog zum Hauptfenster, und der Editor schob sich beim Tippen davor.
+     */
+    private Window ownerWindow() {
+        for (Window w : Window.getWindows()) {
+            if (w instanceof javafx.stage.Stage && w.isShowing() && w.isFocused()) return w;
+        }
+        List<javafx.stage.Stage> editors = EditorWindows.editorStages();
+        return editors.isEmpty() ? ext.bluej().getCurrentWindow() : editors.get(0);
+    }
+
+    /** Dialog bleibt immer vorne und sperrt alle BlueJ-Fenster, bis er beantwortet ist. */
+    private static void pinOnTop(Dialog<?> d, Window owner) {
+        if (owner != null) d.initOwner(owner);
+        d.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+        if (d.getDialogPane().getScene().getWindow() instanceof javafx.stage.Stage st) {
+            st.setAlwaysOnTop(true);
+            st.setOnShown(e -> {
+                st.toFront();
+                st.requestFocus();
+            });
+        }
+    }
+
     static void info(Window owner, String msg) {
         Alert a = new Alert(Alert.AlertType.INFORMATION, msg, ButtonType.OK);
         a.setHeaderText(null);
-        if (owner != null) a.initOwner(owner);
+        pinOnTop(a, owner);
         a.showAndWait();
     }
 }

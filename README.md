@@ -29,12 +29,21 @@
 Schülerinnen und Schüler sollen bei Fehlern nicht sofort die fertige Lösung bekommen. Der Helper baut deshalb eine
 **Hilfe-Treppe** in BlueJ ein:
 
+0. **Auf Deutsch** (nur bei Compilerfehlern, offline) – die deutsche Fassung der Fehlermeldung und eine Kurzerklärung.
+   Zuerst sieht man nur die englische Originalmeldung von javac.
 1. **Wenig Hilfe** – nur ein Denkanstoß, keine Lösung
-2. **Mittlere Hilfe** – die Ursache wird erklärt, Lösungsweg in Worten
-3. **Viel Hilfe** – Lösung mit Erklärung
+2. **Mittlere Hilfe** – die Ursache wird an deinem Code erklärt, der Lösungsweg nur in Worten. Am Ende eine kurze Verständnisfrage.
+3. **Viel Hilfe** – Lösung mit Erklärung jeder Änderung. Am Ende eine Transferfrage, damit nicht nur abgeschrieben wird.
+
+Gemini führt dabei ein kurzes **Gespräch** statt einer einzigen Antwort: Ist das Problem klar (etwa bei einer
+Compilermeldung), legt es direkt los. Nur wenn es unklar ist, fragt es zuerst kurz nach. Antworten im Gemini-Chat
+greift es konkret auf. Ab Stufe 2 fragt der Helper vorher (freiwillig): „Was hast du bisher verstanden oder schon
+ausprobiert?“. So knüpft Gemini am Stand an, statt alles von vorn zu erklären.
 
 Die nächste Stufe wird erst frei, wenn man die vorige benutzt hat **und** aus Gemini zurück in BlueJ gekommen ist.
-Übersetzt das Projekt fehlerfrei, beginnt die Treppe wieder unten.
+**Jeder Fehler hat seine eigene Treppe**, eigene Fragen (ohne Compilerfehler) ebenfalls. Wer bei einem Fehler bis
+„Viel Hilfe“ gekommen ist, fängt beim nächsten Fehler wieder unten an. Übersetzt das Projekt fehlerfrei, beginnen alle
+Treppen wieder unten.
 
 Das Plugin ruft Gemini **nicht** selbst auf. Es legt einen fertigen Prompt in die Zwischenablage (Hilfe-Anweisung,
 Compilermeldungen, kompletter Quellcode mit Zeilennummern, ggf. Aufgabenstellung) und öffnet
@@ -45,7 +54,9 @@ Compilermeldungen, kompletter Quellcode mit Zeilennummern, ggf. Aufgabenstellung
 
 ### ✦ Hilfe direkt an der Fehlerzeile
 Nach dem Übersetzen erscheint hinter dem fehlerhaften Code ein kleiner **„✦ Hilfe“**-Knopf. Ein Klick zeigt die
-Compilermeldung, eine **Kurzerklärung auf Deutsch (offline, ohne KI)** und die freigeschalteten Hilfestufen.
+**englische Originalmeldung von javac** (bei deutschem BlueJ exakt zurückübersetzt) und die freigeschalteten
+Hilfestufen. Die erste Stufe **„Auf Deutsch“** ergänzt die deutsche Meldung und eine **Kurzerklärung (offline, ohne
+KI)**; danach erscheint „Wenig Hilfe“.
 
 <p align="center"><img src="docs/screenshots/01-editor-hilfe.png" width="760" alt="Hilfe-Knopf hinter der fehlerhaften Zeile"></p>
 
@@ -66,9 +77,15 @@ Ein kurzer Hinweis zeigt, was in der Zwischenablage liegt. Gemini öffnet sich g
 
 ### Fragefeld, wenn es keinen Compilerfehler gibt
 Läuft das Programm, tut aber nicht das Richtige, fragt der Helper zuerst nach: „Was möchtest du wissen?“.
-Die Frage geht zusammen mit dem Projektcode an Gemini.
+Die Frage geht zusammen mit dem Projektcode an Gemini. Bei der nächsten Stufe ist sie schon vorausgefüllt.
 
 <p align="center"><img src="docs/screenshots/06-fragefeld.png" width="620" alt="Dialog: Was möchtest du wissen?"></p>
+
+### 📋 Ganzen Code als Kontext kopieren
+Unter den Hilfestufen steht in jedem Gemini-Menü „Ganzen Code als Kontext kopieren“. Das legt den kompletten
+Projektcode (mit Zeilennummern, Compilermeldungen und ggf. Aufgabenstellung) in die Zwischenablage, ohne neuen Chat zu
+öffnen und ohne die Hilfe-Treppe zu verändern. So lässt sich ein schon offener Gemini-Chat auf den neuesten Stand
+bringen. Gemini wird darin gebeten, nur mit „Verstanden“ zu antworten und auf die nächste Frage zu warten.
 
 ### Rückfallweg
 **Werkzeuge → Gemini-Hilfe** bietet dieselben Stufen über BlueJs offizielles Menü an, falls der Knopf in der
@@ -118,18 +135,31 @@ Die drei Hilfestufen sind einfache Textdateien in `<BlueJ-Einstellungsordner>/ge
 Du bist ein geduldiger Informatik-Tutor … Gib mir NUR WENIG HILFE …
 
 {{FOCUS}}
-Aufgabenstellung: {{TASK}}
-Compilermeldungen: {{ERRORS}}
+{{#QUESTION}}Meine Frage: {{QUESTION}}{{/QUESTION}}
+{{#TASK}}Aufgabenstellung: {{TASK}}{{/TASK}}
+{{#ERRORS}}Compilermeldungen: {{ERRORS}}{{/ERRORS}}
 {{PROJECT_SOURCES}}
 ```
 
 | Platzhalter | Inhalt |
 |---|---|
-| `{{FOCUS}}` | der aktuelle Fehler (Datei, Zeile, Meldung) bzw. die eingetippte Frage |
+| `{{FOCUS}}` | der aktuelle Fehler (Datei, Zeile, Meldung) bzw. die Klasse, an der gearbeitet wird |
+| `{{QUESTION}}` | die eingetippte Frage (nur ohne Compilerfehler) |
+| `{{REFLECTION}}` | „Was hast du bisher verstanden oder ausprobiert?“ (ab Stufe 2, freiwillig) |
 | `{{ERRORS}}` | alle bekannten Compilermeldungen des Projekts |
 | `{{PROJECT_SOURCES}}` | alle Klassen mit Zeilennummern |
 | `{{TASK}}` | Aufgabenstellung (siehe unten) |
 | `{{PROJECT_NAME}}`, `{{CLASS_NAME}}`, `{{SOURCE}}` | Projektname, Klassenname, Quelltext der Klasse |
+
+Fehlen `{{QUESTION}}` oder `{{REFLECTION}}` in einer Vorlage, stehen Frage und Rückblick in `{{FOCUS}}`.
+
+**Bedingte Abschnitte:** `{{#ERRORS}} … {{/ERRORS}}` erscheint nur bei Compilerfehlern, `{{^ERRORS}} … {{/ERRORS}}`
+nur ohne. Genauso gibt es `QUESTION`, `REFLECTION`, `TASK` und `SELECTION`. Stehen die Markierungen allein in einer
+Zeile, verschwinden diese Zeilen mit. So kann eine Vorlage für Fehler und für eigene Fragen unterschiedlich formuliert
+sein.
+
+**Updates:** Unveränderte Standardvorlagen werden bei einem Update automatisch auf die neue Fassung gebracht.
+Angepasste Vorlagen bleiben unangetastet. Die neuen Texte gibt es dann über *Standardvorlagen wiederherstellen*.
 
 **Pro Projekt:** Legt man im BlueJ-Projekt einen Ordner `gemini-prompts/` an, ersetzen gleichnamige `.prompt`-Dateien
 darin die Standardvorlagen. So lässt sich z. B. „Viel Hilfe“ für eine Übungsklausur entschärfen. Eine Datei

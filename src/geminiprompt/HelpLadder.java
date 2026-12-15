@@ -10,14 +10,21 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Hilfe-Treppe: Am Anfang gibt es nur „Wenig Hilfe“. Die nächste Stufe wird erst frei, wenn die
+ * Hilfe-Treppe: Bei einem Compilerfehler ist die allererste Stufe „Auf Deutsch“ (deutsche Meldung und
+ * Kurzerklärung, offline). Danach – bzw. ohne Compilerfehler gleich am Anfang – kommt „Wenig Hilfe“.
+ * Jede weitere Gemini-Stufe wird erst frei, wenn die
  * vorige benutzt wurde UND man danach von Gemini zurück in BlueJ gekommen ist (BlueJ hatte den Fokus
  * verloren und wieder bekommen). Optional zusätzlich eine Mindestwartezeit.
- * Pro Projekt; zurückgesetzt, sobald das Projekt fehlerfrei übersetzt.
+ *
+ * <p>Jede Treppe gehört zu einem Problem: jede Compilermeldung hat ihre eigene, eigene Fragen
+ * (Fragefeld ohne Compilerfehler) teilen sich eine weitere. Wer bei Fehler A hochgeklettert ist,
+ * fängt bei Fehler B wieder unten an. Alle Treppen eines Projekts werden zurückgesetzt, sobald
+ * das Projekt fehlerfrei übersetzt.
  */
 final class HelpLadder {
 
-    private record State(int highestLevel, long lastUsedMillis, boolean returned) {}
+    /** @param explained „Auf Deutsch“ (Stufe 0) wurde schon geöffnet */
+    private record State(int highestLevel, long lastUsedMillis, boolean returned, boolean explained) {}
 
     private final Settings settings;
     private final Map<String, State> states = new ConcurrentHashMap<>();
@@ -45,18 +52,30 @@ final class HelpLadder {
             away = true;
         } else if (away) {
             away = false;
-            states.replaceAll((k, s) -> s.returned() ? s : new State(s.highestLevel(), s.lastUsedMillis(), true));
+            states.replaceAll((k, s) -> s.returned() ? s : new State(s.highestLevel(), s.lastUsedMillis(), true, s.explained()));
         }
     }
 
-    /** @return null, wenn die Stufe erlaubt ist, sonst eine freundliche Begründung. */
-    String blockReason(File projectDir, int level) {
-        if (!settings.ladder() || level <= 1) return null;
-        State s = states.get(key(projectDir));
+    /** Schlüssel einer Treppe: Projekt plus Problem (siehe {@link PromptContext#ladderContext()}). */
+    static String key(File projectDir, String context) {
+        return dirKey(projectDir) + "\n" + (context == null ? "" : context);
+    }
+
+    /**
+     * @param german true, wenn es zu diesem Problem die Stufe „Auf Deutsch“ gibt (Compilerfehler)
+     * @return null, wenn die Stufe erlaubt ist, sonst eine freundliche Begründung.
+     */
+    String blockReason(String key, int level, boolean german) {
+        if (!settings.ladder() || level <= 0) return null;
+        State s = states.get(key);
+        if (level == 1) {
+            return german && (s == null || !s.explained())
+                    ? "Schau dir zuerst die Fehlermeldung „Auf Deutsch“ an – vielleicht reicht das schon!" : null;
+        }
         int highest = s == null ? 0 : s.highestLevel();
         if (highest < level - 1) {
             return "Probier zuerst „" + name(level - 1) + "“ – vielleicht reicht das schon!\n"
-                    + "(Hilfe-Treppe: Die Stufen werden nacheinander freigeschaltet.)";
+                    + "(Hilfe-Treppe: Für jeden Fehler werden die Stufen neu nacheinander freigeschaltet.)";
         }
         if (highest == level - 1) {
             if (!s.returned()) {
@@ -74,23 +93,42 @@ final class HelpLadder {
     }
 
     /** Stufen werden nach und nach angezeigt: alle benutzten plus die nächste (ggf. noch gesperrt). */
-    boolean shown(File projectDir, int level) {
-        if (!settings.ladder() || level <= 1) return true;
-        State s = states.get(key(projectDir));
+    boolean shown(String key, int level, boolean german) {
+        if (!settings.ladder() || level <= 0) return true;
+        State s = states.get(key);
+        if (level == 1) return !german || (s != null && s.explained());
         return level <= (s == null ? 0 : s.highestLevel()) + 1;
     }
 
-    void used(File projectDir, int level) {
-        if (level <= 0) return;
-        away = false;
-        states.merge(key(projectDir), new State(level, System.currentTimeMillis(), false),
-                (old, neu) -> new State(Math.max(old.highestLevel(), neu.highestLevel()), neu.lastUsedMillis(), false));
+    /** „Auf Deutsch“ ist offen: deutsche Fassung zeigen (auch beim nächsten Öffnen), „Wenig Hilfe“ freigeben. */
+    boolean explained(String key) {
+        if (!settings.ladder()) return true;
+        State s = states.get(key);
+        return s != null && s.explained();
     }
 
-    void reset(File projectDir) { states.remove(key(projectDir)); }
+    void markExplained(String key) {
+        states.merge(key, new State(0, 0, true, true),
+                (old, neu) -> new State(old.highestLevel(), old.lastUsedMillis(), old.returned(), true));
+    }
+
+    void used(String key, int level) {
+        if (level <= 0) return;
+        away = false;
+        states.merge(key, new State(level, System.currentTimeMillis(), false, false),
+                (old, neu) -> new State(Math.max(old.highestLevel(), neu.highestLevel()), neu.lastUsedMillis(), false,
+                        old.explained()));
+    }
+
+    /** Alle Treppen des Projekts zurücksetzen. */
+    void reset(File projectDir) {
+        String prefix = dirKey(projectDir) + "\n";
+        states.keySet().removeIf(k -> k.startsWith(prefix));
+    }
 
     static String name(int level) {
         return switch (level) {
+            case 0 -> "Auf Deutsch";
             case 1 -> "Wenig Hilfe";
             case 2 -> "Mittlere Hilfe";
             case 3 -> "Viel Hilfe";
@@ -98,7 +136,7 @@ final class HelpLadder {
         };
     }
 
-    private static String key(File dir) {
+    private static String dirKey(File dir) {
         return dir == null ? "" : dir.getAbsoluteFile().toPath().normalize().toString();
     }
 }

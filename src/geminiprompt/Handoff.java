@@ -32,6 +32,12 @@ final class Handoff {
         }
     }
 
+    /** Nur kopieren, keinen Browser öffnen (zum Einfügen in einen schon offenen Chat). */
+    static void copyOnly(GeminiPromptExtension ext, String text, String what, String details) {
+        putClipboard(text);
+        Notifier.copied(ext, what, details, text.length(), "In deinen Gemini-Chat mit " + pasteKey() + " einfügen.");
+    }
+
     private static void putClipboard(String text) {
         ClipboardContent c = new ClipboardContent();
         c.putString(text);

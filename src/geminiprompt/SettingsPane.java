@@ -75,6 +75,11 @@ final class SettingsPane implements PreferenceGenerator {
                 injectUi, errorMarker,
                 new Label("Vorlagen (*.prompt) liegen in: " + templates.dir()),
                 new HBox(8, openDir, restore), status);
+        // WICHTIG: BlueJ 6 ruft loadValues() beim Öffnen der Einstellungen NIE auf
+        // (ExtensionPrefManager.beginEditing ist leer), sondern nur bei „Abbrechen“. Bei „OK“ ruft es aber
+        // immer saveValues() auf – egal welcher Reiter offen war. Ohne diese Vorbelegung würde jedes OK
+        // die leeren Felder speichern: alle Schalter aus, Webseite leer.
+        loadValues();
     }
 
     @Override
@@ -94,7 +99,8 @@ final class SettingsPane implements PreferenceGenerator {
 
     @Override
     public void saveValues() {
-        settings.setChatUrl(url.getText());
+        String u = url.getText() == null ? "" : url.getText().trim();
+        settings.setChatUrl(u.isEmpty() ? Settings.DEFAULT_URL : u);
         settings.setOpenBrowser(openBrowser.isSelected());
         settings.setLadder(ladder.isSelected());
         if (ladderWait.getValue() != null) settings.setLadderWaitSeconds(ladderWait.getValue());

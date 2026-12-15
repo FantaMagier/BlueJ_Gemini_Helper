@@ -9,6 +9,7 @@ import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.SequentialTransition;
 import javafx.animation.Timeline;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
@@ -21,6 +22,11 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
 import javafx.stage.Popup;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -294,8 +300,9 @@ final class ErrorMarker {
     }
 
     private static Tooltip tooltipFor(ErrorTracker.CompileMessage err, int count) {
-        String cat = ErrorExplainer.category(err.message());
-        Tooltip t = new Tooltip("Zeile " + err.line() + ": " + cat
+        // Kurz die englische Originalmeldung – die deutsche Fassung ist die erste Hilfestufe.
+        String first = ErrorExplainer.english(err.message()).lines().findFirst().orElse("");
+        Tooltip t = new Tooltip("Zeile " + err.line() + ": " + first
                 + (count > 1 ? "  (" + count + " Fehler in dieser Klasse)" : "")
                 + "\nKlicken für Erklärung und Hilfe mit Gemini");
         t.setShowDelay(Duration.millis(250));
@@ -327,45 +334,172 @@ final class ErrorMarker {
         all.play();
     }
 
-    /** Klick: Karte mit Fehler + Kurzerklärung, darunter die (freigeschalteten) Hilfestufen. */
+    /**
+     * Klick: Karte mit der englischen Originalmeldung, darunter die (freigeschalteten) Hilfestufen.
+     * Erste Stufe ist „Auf Deutsch“: Danach zeigt die Karte zusätzlich die deutsche Meldung und die
+     * Kurzerklärung (offline) – und „Wenig Hilfe“ erscheint.
+     */
     private void showMenu(HBox pill, Target t) {
         BProject proj = UiHooks.projectOf(t.bClass());
         File dir = UiHooks.dirOf(proj);
         ErrorTracker.CompileMessage err = t.error();
+        Actions.ContextSupplier ctx = () -> ext.actions().contextForError(t.bClass(), err);
+        boolean showGerman;
+        try {
+            showGerman = ext.ladder().explained(HelpLadder.key(dir, ctx.get().ladderContext()));
+        } catch (Exception e) {
+            showGerman = true;
+        }
 
-        Label head = new Label("Zeile " + err.line() + " · " + ErrorExplainer.category(err.message()));
-        head.setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: #222;");
-        Label msg = new Label(err.message());
-        msg.setWrapText(true);
-        msg.setPrefWidth(360);
-        msg.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE); // sonst kürzt das Menü auf eine Zeile
-        msg.setStyle("-fx-font-family: monospace; -fx-font-size: 11px; -fx-text-fill: #a03030;");
-        VBox card = new VBox(4, head, msg);
-        String ex = ErrorExplainer.explain(err.message());
-        if (ex != null) {
-            String shortEx = ex.length() > 260 ? ex.substring(0, ex.lastIndexOf(' ', 257)) + " …" : ex;
-            Label exl = new Label("💡 " + shortEx);
-            exl.setWrapText(true);
-            exl.setPrefWidth(360);
-            exl.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-            exl.setStyle("-fx-font-size: 12px; -fx-text-fill: #333;");
-            card.getChildren().add(exl);
+        VBox card = new VBox(6);
+        Label head = new Label("Fehler in Zeile " + err.line()
+                + (showGerman ? "  ·  " + ErrorExplainer.category(err.message()) : ""));
+        head.setStyle("-fx-font-weight: bold; -fx-font-size: 12.5px; -fx-text-fill: #1f1f1f;");
+        card.getChildren().add(head);
+
+        // Wie javac im Terminal: „Test.java:11: error: not a statement“, darunter Codezeile und ^.
+        String file = err.file() == null ? "?" : err.file().getName();
+        String[] code = sourceLine(err);
+        card.getChildren().add(console(file, err.line(), "error", ErrorExplainer.english(err.message()), code));
+        if (showGerman) {
+            String de = ErrorExplainer.german(err.message());
+            // Codezeile und ^ stehen schon im englischen Block – hier nur die Meldung.
+            if (de != null) card.getChildren().add(console(file, err.line(), "Fehler", de, null));
+            // Erst der Tipp mit Kontext (schaut in den Code), sonst die allgemeine Erklärung.
+            String text = ContextTips.tip(err);
+            if (text == null) {
+                String ex = ErrorExplainer.explain(err.message());
+                if (ex != null) text = ex.substring(ex.indexOf(':') + 1).strip(); // Kategorie steht schon im Kopf
+            }
+            if (text != null) {
+                TextFlow tipFlow = tipFlow(text);
+                VBox.setMargin(tipFlow, new Insets(2, 0, 0, 0));
+                card.getChildren().add(tipFlow);
+            }
         }
         if (t.count() > 1) {
             Label more = new Label("+ " + (t.count() - 1) + " weitere Fehler in dieser Klasse");
-            more.setStyle("-fx-font-size: 11px; -fx-text-fill: #777;");
+            more.setStyle("-fx-font-size: 11px; -fx-text-fill: #8a8a8a;");
             card.getChildren().add(more);
         }
-        card.setPrefWidth(360);
-        card.setMaxWidth(360);
+        card.setPrefWidth(CARD_WIDTH);
+        card.setMaxWidth(CARD_WIDTH);
         card.setPadding(new Insets(4, 2, 6, 2));
         CustomMenuItem header = new CustomMenuItem(card, false);
         header.getStyleClass().add("gemini-error-card");
 
         ContextMenu menu = new ContextMenu();
+        // Nicht menu.getScene().getStylesheets(): JavaFX ersetzt die beim Öffnen durch die des Editorfensters.
+        menu.getScene().getRoot().getStylesheets().add(MENU_CSS);
+        menu.setOnShown(e -> unhighlight(header));
         menu.getItems().addAll(header, new SeparatorMenuItem());
-        menu.getItems().addAll(ext.actions().helpItems(dir, () -> ext.actions().contextForClass(t.bClass())));
+        // „Auf Deutsch“ klappt dieselbe Karte erneut auf – jetzt mit deutscher Fassung.
+        menu.getItems().addAll(ext.actions().helpItems(dir, ctx, () -> Platform.runLater(() -> showMenu(pill, t))));
         menu.show(pill, Side.BOTTOM, 0, 4);
+    }
+
+    private static final double CARD_WIDTH = 400;
+
+    /** Die Karte ist technisch ein Menüeintrag: keine blaue Markierung beim Drüberfahren oder Fokus. */
+    private static final String MENU_CSS = "data:text/css;charset=utf-8," + java.net.URLEncoder.encode("""
+            .context-menu .menu-item.gemini-error-card,
+            .context-menu .menu-item.gemini-error-card:hover,
+            .context-menu .menu-item.gemini-error-card:focused {
+                -fx-background-color: transparent !important;
+                -fx-background: white;
+                -fx-cursor: default;
+            }
+            """, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");
+
+    /**
+     * Zusätzlich direkt am Menüeintrag (schlägt jede Stylesheet-Regel): Die Karte wird weder beim
+     * Drüberfahren noch beim Fokus blau hinterlegt.
+     */
+    private static void unhighlight(CustomMenuItem item) {
+        javafx.scene.Node n = item.getStyleableNode();
+        if (n != null) n.setStyle("-fx-background-color: transparent; -fx-background: white; -fx-cursor: default;");
+    }
+
+    /** Schrift wie im Terminal: Menlo (macOS), Consolas (Windows), sonst die Standard-Monospace. */
+    private static final String MONO = Font.getFamilies().contains("Menlo") ? "Menlo"
+            : Font.getFamilies().contains("Consolas") ? "Consolas" : "Monospaced";
+
+    /**
+     * Konsolen-Block im Stil der javac-Ausgabe:
+     * <pre>
+     * Test.java:11: error: not a statement
+     *     myName;
+     *     ^
+     * </pre>
+     * Zusatzzeilen der Meldung (symbol:, location: …) folgen wie bei javac nach dem ^.
+     */
+    private static TextFlow console(String file, int line, String kind, String message, String[] code) {
+        String[] lines = message.strip().split("\\R");
+        TextFlow flow = new TextFlow(
+                mono(file + ":" + line + ": ", "#8b949e", false),
+                mono(kind + ": ", "#ff7b72", true),
+                mono(lines[0], "#e6edf3", false));
+        if (code != null) {
+            flow.getChildren().addAll(mono("\n" + code[0], "#c9d1d9", false), mono("\n" + code[1], "#ff7b72", true));
+        }
+        for (int i = 1; i < lines.length; i++) {
+            flow.getChildren().add(mono("\n" + lines[i].stripTrailing(), "#8b949e", false));
+        }
+        flow.setPrefWidth(CARD_WIDTH);
+        flow.setMaxWidth(CARD_WIDTH);
+        flow.setLineSpacing(2);
+        flow.setPadding(new Insets(8, 10, 8, 10));
+        flow.setStyle("-fx-background-color: #161b22; -fx-background-radius: 4;");
+        return flow;
+    }
+
+    /** „Tipp: …“ – Code in `Backticks` erscheint in Konsolenschrift. */
+    private static TextFlow tipFlow(String text) {
+        Text label = new Text("Tipp: ");
+        label.setFont(Font.font(Font.getDefault().getFamily(), FontWeight.BOLD, 12));
+        label.setFill(Color.web("#222"));
+        TextFlow flow = new TextFlow(label);
+        String[] parts = text.split("`", -1);
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i].isEmpty()) continue;
+            if (i % 2 == 1) {
+                flow.getChildren().add(mono(parts[i], "#b4232c", false));
+            } else {
+                Text plain = new Text(parts[i]);
+                plain.setFont(Font.font(Font.getDefault().getFamily(), 12));
+                plain.setFill(Color.web("#333"));
+                flow.getChildren().add(plain);
+            }
+        }
+        flow.setLineSpacing(2);
+        flow.setPrefWidth(CARD_WIDTH);
+        flow.setMaxWidth(CARD_WIDTH);
+        return flow;
+    }
+
+    private static Text mono(String s, String color, boolean bold) {
+        Text t = new Text(s);
+        t.setFont(Font.font(MONO, bold ? FontWeight.BOLD : FontWeight.NORMAL, 12));
+        t.setFill(Color.web(color));
+        return t;
+    }
+
+    /** Fehlerhafte Codezeile (Einrückung entfernt) und darunter das ^ an der Fehlerstelle; null, wenn unbekannt. */
+    private static String[] sourceLine(ErrorTracker.CompileMessage err) {
+        if (err.file() == null || err.line() < 1) return null;
+        try {
+            List<String> all = java.nio.file.Files.readAllLines(err.file().toPath(), java.nio.charset.StandardCharsets.UTF_8);
+            if (err.line() > all.size()) return null;
+            String raw = all.get(err.line() - 1).replace("\t", "    ");
+            String code = raw.stripLeading();
+            if (code.isEmpty()) return null;
+            int indent = raw.length() - code.length();
+            int col = err.column() > 0 ? err.column() - 1 - indent : 0;
+            col = Math.max(0, Math.min(col, code.length() - 1));
+            return new String[] {code.stripTrailing(), " ".repeat(col) + "^"};
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void hide(Stage st) {

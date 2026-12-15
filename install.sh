@@ -11,7 +11,7 @@ mkdir -p "$DEST"
 cp build/GeminiPromptEngine.jar "$DEST/.GeminiPromptEngine.jar.neu"
 mv -f "$DEST/.GeminiPromptEngine.jar.neu" "$DEST/GeminiPromptEngine.jar"
 echo "Installiert nach: $DEST/GeminiPromptEngine.jar"
-if pgrep -f "BlueJ.app/Contents/MacOS/BlueJ\|bluej.Boot" >/dev/null 2>&1; then
+if pgrep -f "BlueJ.app/Contents/MacOS/BlueJ|bluej.Boot" >/dev/null 2>&1; then
   echo "Hinweis: BlueJ läuft gerade – die neue Version gilt erst nach einem Neustart von BlueJ."
 else
   echo "BlueJ jetzt starten."

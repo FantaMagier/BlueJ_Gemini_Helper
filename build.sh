@@ -13,7 +13,9 @@ for j in "$BLUEJ_LIB"/javafx-*.jar; do CP="$CP:$j"; done
 rm -rf build/classes && mkdir -p build/classes
 # Hinweise "OnThread/Tag.Any" stammen aus BlueJs eigenen Annotationen und sind harmlos.
 javac --release 17 -encoding UTF-8 -Xlint:all,-serial,-classfile -cp "$CP" -d build/classes $(find src -name '*.java')
+# Ressourcen (z. B. javac-messages.properties, erzeugt von tools/GenerateJavacMessages.java) mitnehmen.
+(cd src && find . -type f ! -name '*.java' ! -name '.DS_Store' -exec cp {} ../build/classes/{} \;)
 
-printf 'Main-Class: geminiprompt.GeminiPromptExtension\nImplementation-Title: Gemini Prompt Engine\nImplementation-Version: 4.0.1\n' > build/MANIFEST.MF
+printf 'Main-Class: geminiprompt.GeminiPromptExtension\nImplementation-Title: Gemini Prompt Engine\nImplementation-Version: 4.1.0\n' > build/MANIFEST.MF
 jar --create --file build/GeminiPromptEngine.jar --manifest build/MANIFEST.MF -C build/classes .
 echo "OK: build/GeminiPromptEngine.jar"

@@ -6,7 +6,8 @@ import java.util.regex.Pattern;
 
 /**
  * Offline-Erklärungen der häufigsten javac-Fehlermeldungen – ohne KI und ohne Internet.
- * Erkennt englische und deutsche Meldungen (javac folgt der Systemsprache).
+ * Erkennt englische und deutsche Meldungen (javac folgt der Systemsprache); deutsche werden notfalls über
+ * {@link JavacTranslator} ins Englische übersetzt und dann erkannt.
  */
 final class ErrorExplainer {
 
@@ -24,6 +25,8 @@ final class ErrorExplainer {
                     "Java kennt einen Namen nicht (Variable, Methode oder Klasse). Häufige Ursachen: Tippfehler, "
                     + "falsche Groß-/Kleinschreibung (string statt String), Variable wurde nie deklariert oder "
                     + "ist in diesem Block nicht sichtbar, oder eine Klasse wurde nicht importiert."),
+            r("void cannot be converted|void.*not allowed here|void.*hier nicht zulässig", "void-Methode als Wert",
+                    "Eine Methode ohne Rückgabewert (void) wird benutzt, als ob sie etwas liefern würde."),
             r("incompatible types|inkompatible Typen", "Typen passen nicht",
                     "Du weist einen Wert einem Typ zu, der nicht passt – z. B. einen String an eine int-Variable oder "
                     + "eine Kommazahl (double) an int. Prüfe, welchen Typ die Variable hat und welchen der Ausdruck liefert."),
@@ -33,9 +36,10 @@ final class ErrorExplainer {
             r("reached end of file while parsing|Dateiende erreicht", "Klammer fehlt",
                     "Java ist am Dateiende angekommen, aber eine geschweifte Klammer } wurde nie geschlossen. "
                     + "Zähle die { und }. BlueJs farbige Bereiche helfen beim Finden."),
-            r("class, interface, enum, or record expected|class, interface.*erwartet", "Code außerhalb der Klasse",
+            r("class, interface, enum, or record expected|class, interface.*erwartet|unnamed classes are a preview|implicitly declared class",
+                    "Code außerhalb der Klasse",
                     "Hier steht Code außerhalb der Klasse – meist ist vorher eine } zu viel, die die Klasse zu früh beendet."),
-            r("'\\)' expected|'\\)' erwartet", "Klammer ) fehlt",
+            r("'\\)'( or '[^']+')? expected|'\\)'( oder '[^']+')? erwartet", "Klammer ) fehlt",
                     "Eine runde Klammer wurde geöffnet, aber nicht geschlossen – z. B. bei einem Methodenaufruf oder einer Bedingung."),
             r("illegal start of expression|Ungültiger Ausdrucksbeginn", "Ungültiger Ausdruck",
                     "An dieser Stelle erwartet Java etwas anderes. Oft fehlt eine Klammer davor, oder eine Methode "
@@ -80,15 +84,13 @@ final class ErrorExplainer {
             r("<identifier> expected|<Bezeichner> erwartet", "Name erwartet",
                     "Java erwartet hier einen Namen. Häufig: Anweisung steht direkt in der Klasse statt in einer Methode, "
                     + "oder bei einer Deklaration fehlt der Variablenname."),
-            r("else without if|else ohne if", "else ohne if",
+            r("'?else'? without '?if'?|\"?else\"? ohne \"?if", "else ohne if",
                     "Vor dem else steht kein passendes if – oft wegen eines Semikolons direkt nach if(...); "
                     + "oder einer fehlenden geschweiften Klammer."),
             r("array required|Array erforderlich", "Kein Array",
                     "Du benutzt [ ] auf etwas, das kein Array ist. Bei ArrayList heißt es liste.get(i)."),
             r("int cannot be dereferenced|kann nicht dereferenziert werden", "Methode auf primitivem Typ",
-                    "Auf einfachen Typen wie int, double oder boolean kann man keine Methoden mit Punkt aufrufen."),
-            r("void.*not allowed here|void.*hier nicht zulässig", "void-Methode als Wert",
-                    "Eine Methode ohne Rückgabewert (void) wird benutzt, als ob sie etwas liefern würde.")
+                    "Auf einfachen Typen wie int, double oder boolean kann man keine Methoden mit Punkt aufrufen.")
     );
 
     private ErrorExplainer() {}
@@ -105,7 +107,32 @@ final class ErrorExplainer {
         return r == null ? null : r.category() + ": " + r.explanation();
     }
 
+    /** Gibt es zu dieser Meldung eine deutsche Fassung oder Erklärung (= Hilfestufe „Auf Deutsch“)? */
+    static boolean hasGermanStage(String message) {
+        return german(message) != null || explain(message) != null;
+    }
+
+    /** Englische Originalmeldung von javac (bei deutschem BlueJ übersetzt); unbekannte Meldungen unverändert. */
+    static String english(String message) {
+        String en = JavacTranslator.toEnglish(message);
+        return en != null ? en : message == null ? "" : message.strip();
+    }
+
+    /** Deutsche Fassung der Meldung oder null, wenn es keine gibt. */
+    static String german(String message) {
+        if (JavacTranslator.toEnglish(message) != null) return message.strip(); // ist schon deutsch
+        return JavacTranslator.toGerman(message);
+    }
+
     private static Rule find(String message) {
+        if (message == null) return null;
+        // Zuerst das englische Original (exakte Rückübersetzung): Die deutschen Muster oben treffen javacs
+        // deutsche Texte nicht immer (z. B. „Dateiende beim Parsen erreicht“).
+        Rule r = match(JavacTranslator.toEnglish(message));
+        return r != null ? r : match(message);
+    }
+
+    private static Rule match(String message) {
         if (message == null) return null;
         for (Rule r : RULES) {
             Matcher m = r.pattern().matcher(message);

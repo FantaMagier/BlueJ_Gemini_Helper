@@ -18,8 +18,8 @@ import java.util.Map;
  */
 final class ErrorTracker implements CompileListener {
 
-    /** Eine Compilermeldung. */
-    record CompileMessage(File file, int line, String message, boolean warning) {
+    /** Eine Compilermeldung. column: Spalte ab 1, 0 = unbekannt. */
+    record CompileMessage(File file, int line, int column, String message, boolean warning) {
         String format() {
             return (warning ? "Warnung" : "Fehler") + " in " + (file == null ? "?" : file.getName())
                     + ", Zeile " + line + ": " + message;
@@ -89,7 +89,9 @@ final class ErrorTracker implements CompileListener {
     private void remember(CompileEvent event, boolean warning) {
         CompileMessage first = null;
         for (File f : files(event)) {
-            CompileMessage m = new CompileMessage(f, event.getErrorLineNumber(), event.getErrorMessage(), warning);
+            int[] pos = event.getErrorPosition(); // {Startzeile, Startspalte, Endzeile, Endspalte}
+            int column = pos != null && pos.length > 1 ? Math.max(0, pos[1]) : 0;
+            CompileMessage m = new CompileMessage(f, event.getErrorLineNumber(), column, event.getErrorMessage(), warning);
             List<CompileMessage> list = byFile.computeIfAbsent(key(f), k -> Collections.synchronizedList(new ArrayList<>()));
             if (!list.contains(m)) list.add(m);
             if (first == null) first = m;
